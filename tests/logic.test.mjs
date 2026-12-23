@@ -76,11 +76,26 @@ test('clinic summary leaves notes out unless asked', () => {
   assert.ok(L.clinicSummary(L.freshState(), T, 30, true).includes('0 of 30'));
 });
 test('backups: round trip, junk dropped, foreign files refused', () => {
-  const s = L.freshState(); s.days[T] = day({ mood: -1, sleep: 7 }); s.tx = [out(T, 100)];
+  const s = L.freshState(); s.days[T] = day({ mood: -1, sleep: 7 }); s.tx = [out(T, 100), out(T, 250000, { orig: { cur: 'EUR', amt: 1000, rate: 250 } })];
   s.wait = [{ id: 'w', name: 'Lamp', amt: 100, until: 5, status: 'waiting' }]; s.bills = [{ id: 'b', name: 'Net', amt: 5, day: 3, cat: 'home' }];
   assert.deepEqual(L.normalize(JSON.parse(JSON.stringify(s))), s);
   const bad = JSON.parse(JSON.stringify(s));
   bad.tx.push({ amt: '<b>', date: T }, null, { amt: 5, date: 'x' }); bad.days['nope'] = { mood: 1 }; bad.days['2026-12-01'] = { mood: 99 };
   assert.deepEqual(L.normalize(bad), s);
   assert.throws(() => L.normalize({ hello: 1 })); assert.throws(() => L.normalize(null));
+});
+test('euro amounts are stored in dinars with the rate that was used', () => {
+  assert.deepEqual(L.toMain(1250, 'EUR', 'DZD', 250), { amt: 312500, orig: { cur: 'EUR', amt: 1250, rate: 250 } });
+  assert.deepEqual(L.toMain(50000, 'DZD', 'DZD', null), { amt: 50000, orig: null });
+  assert.equal(L.toMain(1250, 'EUR', 'DZD', null), null);
+  assert.equal(L.toMain(1, 'DZD', 'EUR', 0.004), null);
+  for (const [t, v] of [['250', 250], ['151,75', 151.75], ['0.004', 0.004], ['', null], ['0', null], ['-3', null], ['x', null]]) assert.equal(L.parseRate(t), v, t);
+});
+test('older saves: new defaults only when no money was logged', () => {
+  const old = L.freshState(); delete old.settings.second; delete old.settings.rate; old.settings.currency = 'EUR';
+  old.days[T] = day({ mood: 1 });
+  let n = L.normalize(JSON.parse(JSON.stringify(old)));
+  assert.deepEqual([n.settings.currency, n.settings.second, n.days[T].mood], ['DZD', 'EUR', 1]);
+  old.tx = [out(T, 500)]; n = L.normalize(JSON.parse(JSON.stringify(old)));
+  assert.deepEqual([n.settings.currency, n.settings.second], ['EUR', null]);
 });

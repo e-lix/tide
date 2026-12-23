@@ -14,6 +14,7 @@
     --water-low: #28609e; --water-steady: #1f6e6b; --water-high: #a85510;
   }
 }
+[hidden] { display: none !important; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; background: var(--ground); }
 body { margin: 0; background: var(--ground); color: var(--ink); font: 400 17px/1.4 var(--font); }

@@ -22,7 +22,7 @@ export const MOOD_WORDS = {
 export const freshState = () => ({
   v: 1,
   settings: {
-    ready: false, currency: 'EUR', budget: null, startDay: 1, sleepTarget: 8, meds: true,
+    ready: false, currency: 'DZD', second: 'EUR', rate: null, budget: null, startDay: 1, sleepTarget: 8, meds: true,
     behaviours: [...DEFAULT_BEHAVIOURS], lastBackup: null,
   },
   plan: { up: '', down: '', helps: '', name: '', phone: '' },
@@ -54,6 +54,19 @@ export function parseAmount(text) {
   whole = whole.replace(/[.,]/g, '');
   const cents = Number(whole || '0') * 100 + Number(dec.padEnd(2, '0'));
   return Number.isSafeInteger(cents) && cents > 0 && cents < 1e12 ? cents : null;
+}
+
+// What 1 unit of the second currency is worth in the main one, as typed by the person.
+export function parseRate(text) {
+  const n = Number(String(text ?? '').trim().replace(/\s/g, '').replace(',', '.'));
+  return n > 0 && n < 1e6 ? n : null;
+}
+// Everything is stored in the main currency. `orig` keeps what was typed and the rate used,
+// so changing the rate later never rewrites old entries.
+export function toMain(amt, cur, main, rate) {
+  if (cur === main) return { amt, orig: null };
+  const out = rate ? Math.round(amt * rate) : 0;
+  return out > 0 && out < 1e12 ? { amt: out, orig: { cur, amt, rate } } : null;
 }
 
 export function periodFor(today, startDay = 1) {
@@ -232,9 +245,13 @@ export function normalize(raw) {
   if (!raw || typeof raw !== 'object' || raw.v !== 1 || !raw.settings) throw new Error('not a Tide backup');
   const s = freshState();
   const r = raw.settings;
+  // Saved before two currencies existed, and no money logged yet: use the new defaults.
+  const untouched = r.second === undefined && !r.ready && ![raw.tx, raw.bills, raw.wait].some((x) => list(x).length);
+  const currency = CURRENCIES.includes(r.currency) && !untouched ? r.currency : untouched ? s.settings.currency : 'EUR';
+  const second = untouched ? s.settings.second : CURRENCIES.includes(r.second) && r.second !== currency ? r.second : null;
   s.settings = {
     ready: !!r.ready,
-    currency: CURRENCIES.includes(r.currency) ? r.currency : 'EUR',
+    currency, second, rate: second ? num(r.rate, 1e-9, 1e6) : null,
     budget: int(r.budget, 1, CAP),
     startDay: int(r.startDay, 1, 28) ?? 1,
     sleepTarget: num(r.sleepTarget, 4, 12) ?? 8,
@@ -245,9 +262,11 @@ export function normalize(raw) {
   };
   for (const k of Object.keys(s.plan)) s.plan[k] = str(raw.plan?.[k]);
   const cat = (c) => (CATEGORY_NAME[c] ? c : 'other');
+  const orig = (o) => (o && CURRENCIES.includes(o.cur) && int(o.amt, 1, CAP) && num(o.rate, 1e-9, 1e6)
+    ? { orig: { cur: o.cur, amt: o.amt, rate: o.rate } } : {});
   s.tx = list(raw.tx).filter((t) => isDate(t.date) && int(t.amt, 1, CAP)).map((t) => ({
     id: str(t.id, 60), type: t.type === 'in' ? 'in' : 'out', amt: t.amt, cat: cat(t.cat), note: str(t.note, 200),
-    date: t.date, impulse: !!t.impulse,
+    date: t.date, impulse: !!t.impulse, ...orig(t.orig),
     ...(t.billId ? { billId: str(t.billId, 60), billPeriod: isDate(t.billPeriod) ? t.billPeriod : null } : {}),
   }));
   for (const [d, x] of Object.entries(raw.days || {})) {
@@ -260,10 +279,10 @@ export function normalize(raw) {
   }
   s.wait = list(raw.wait).filter((w) => num(w.until, 0, 1e15) !== null).map((w) => ({
     id: str(w.id, 60), name: str(w.name, 100), amt: int(w.amt, 1, CAP) ?? 0, until: w.until,
-    status: ['bought', 'skipped'].includes(w.status) ? w.status : 'waiting',
+    status: ['bought', 'skipped'].includes(w.status) ? w.status : 'waiting', ...orig(w.orig),
   }));
   s.bills = list(raw.bills).filter((b) => int(b.amt, 1, CAP) && int(b.day, 1, 31)).map((b) => ({
-    id: str(b.id, 60), name: str(b.name, 100), amt: b.amt, day: b.day, cat: cat(b.cat),
+    id: str(b.id, 60), name: str(b.name, 100), amt: b.amt, day: b.day, cat: cat(b.cat), ...orig(b.orig),
   }));
   return s;
 }
