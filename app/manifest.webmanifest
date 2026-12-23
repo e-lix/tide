@@ -1,5 +1,5 @@
 {
-  "name": "Tide", "short_name": "Tide", "description": "A private money and mood tracker.",
+  "name": "Tide", "short_name": "Tide", "description": "A private mood tracker.",
   "id": "/", "start_url": "/", "scope": "/", "display": "standalone",
   "background_color": "#eaf1f0", "theme_color": "#0f6b6b",
   "icons": [
